@@ -1,0 +1,390 @@
+Goal: Build a modern digital marketplace where sellers can upload and sell templates (e-commerce, website, marketing, Canva, etc.). Buyers can browse, purchase, and instantly download templates. Deploy initially to Vercel (free hosting + SSL + vercel.app subdomain) and integrate Firebase for auth/storage and Stripe for payments. Support African payment gateways (Paystack or Flutterwave). Later, supply instructions to migrate to cPanel hosting (custom domain).
+
+
+---
+
+1 — High-level Requirements
+
+SEO-friendly marketplace (Next.js SSR/ISR).
+
+Mobile-first responsive UI (TailwindCSS + shadcn/ui conventions).
+
+Fast MVP deployable to Vercel (one-click from GitHub).
+
+Firebase Auth (email/password + Google), Firestore DB, Firebase Storage for product files & images.
+
+Stripe Checkout for global payments + Stripe webhooks for order fulfillment.
+
+Paystack or Flutterwave integration for local currency (NGN/GHS/KES/ZAR).
+
+Role-based access: Buyer, Vendor, Admin.
+
+Vendor onboarding with admin approval & product approval workflow.
+
+Instant file delivery after successful payment (secure presigned links or time-limited download tokens).
+
+Basic analytics (Google Analytics / GA4) + Facebook Pixel for ad campaigns.
+
+Production-ready security, QA, and deployment steps.
+
+
+
+---
+
+2 — Core Features (MVP)
+
+Public / Buyer-facing
+
+Homepage: hero, search bar, featured templates, categories, trending, newsletter signup.
+
+Product listing page: filters (category, platform, price, rating), sorting, pagination/ISR.
+
+Product detail page: gallery, demo link, price, license options (Regular/Extended), author, reviews, related products.
+
+Checkout: Stripe Checkout session + Paystack/Flutterwave alternative.
+
+Account area: Purchase history, download links, saved items/wishlist, leave reviews.
+
+Search: performant, relevant results (Firestore + search indexing or external like Algolia later).
+
+
+Vendor
+
+Vendor registration & profile (onboarding steps).
+
+Upload product flow: title, description, category, tags, price, screenshots, demo URL, upload ZIP file, license options, changelog, support details.
+
+Vendor dashboard: list of products, sales, earnings, payout requests, edit product, view reviews.
+
+Product approval: Admin reviews & approves vendor products before public listing.
+
+
+Admin
+
+Admin dashboard: manage users, vendors, products, orders, payouts, site settings, categories, featured products, coupons.
+
+Manual payouts or integration for payouts (Stripe Connect or manual transfer).
+
+Moderation tools: review & remove inappropriate products, manage reviews, resolve disputes.
+
+
+Other
+
+Reviews & ratings (only verified buyers can review).
+
+Coupons & discounts.
+
+Bundles & featured packs.
+
+Email notifications (SendGrid or Firebase Cloud Functions to send order receipts, vendor approvals, password resets).
+
+Basic SEO meta tags and OpenGraph sharing.
+
+
+
+---
+
+3 — Tech Stack & Libraries
+
+Frontend
+
+Next.js (latest) with App Router or Pages Router (choose App for modern patterns).
+
+React + TailwindCSS (utility-first) + shadcn/ui components (optional) or Headless UI.
+
+Stripe JS + Stripe Checkout integration.
+
+React Query or SWR for data fetching.
+
+
+Backend / Auth / DB / Storage
+
+Firebase Auth (email/pass + Google)
+
+Firestore (documents: users, products, orders, reviews, payouts, categories)
+
+Firebase Storage (product ZIP files & images)
+
+Firebase Cloud Functions (server-side) for:
+
+Stripe & Paystack/Flutterwave webhook handlers
+
+Creating secure download tokens (signed URLs) after payment
+
+Sending transactional emails (or invoke SendGrid)
+
+
+
+Payments
+
+Stripe Checkout (primary global). Use server-side route to create Checkout Session.
+
+Paystack or Flutterwave (for NGN/local) — implemented via serverless endpoints or Cloud Functions.
+
+Stripe Webhooks to mark orders paid and create download links.
+
+
+Deployment & Hosting
+
+Vercel (free tier) for Next.js deployment.
+
+GitHub repo → Vercel auto-deploy on push.
+
+Firebase project for backend & storage.
+
+Later migration steps to cPanel or VPS (Node API + static SSR export or host Node/Express for webhooks and server logic).
+
+
+Optional
+
+Algolia for search (phase 2)
+
+Stripe Connect (if enabling automatic vendor payouts)
+
+Redis for caching (if scaling on VPS)
+
+
+
+---
+
+4 — Data Model (Firestore documents — simplified)
+
+users/{uid}
+
+{
+  "name":"", "email":"", "role":"buyer|vendor|admin",
+  "vendorApproved": false,
+  "stripeCustomerId": "...",
+  "createdAt": "timestamp"
+}
+
+products/{productId}
+
+{
+  "title":"", "slug":"", "description":"", "price": 29.99,
+  "platform":"Shopify|WooCommerce|HTML|Canva",
+  "category":"Ecommerce",
+  "tags": ["shop", "responsive"], "images": ["url1", "url2"],
+  "demoUrl":"https://demos.site/...","zipStoragePath":"products/productId.zip",
+  "vendorId":"uid", "status":"pending|approved|rejected",
+  "createdAt":timestamp
+}
+
+orders/{orderId}
+
+{
+  "userId":"", "productId":"", "amount": 29.99,
+  "currency":"USD", "status":"pending|paid|failed",
+  "paymentProvider":"stripe|paystack", "checkoutSessionId":"...", "downloadToken":"...",
+  "createdAt":timestamp
+}
+
+reviews/{reviewId}
+
+{
+  "productId":"", "userId":"", "rating":5, "comment":"", "createdAt":timestamp
+}
+
+
+---
+
+5 — Security & Download Logic
+
+Do NOT expose raw storage URLs. Use time-limited signed URLs or server-side generated tokens (Firebase Storage signed URLs or Cloud Function that validates order then returns a presigned URL).
+
+Limit downloads per license (if Regular license allows N downloads). Implement download count tracking in orders doc.
+
+Harden Firebase rules: only vendors can upload their product files to their storage path; only buyers with paid orders can request signed download URLs.
+
+Use HTTPS always (Vercel provides SSL). Use CSP, XSS protections in headers (Next.js next.config.js headers).
+
+
+
+---
+
+6 — Stripe Integration (summary)
+
+Create a server-side Cloud Function or Next.js API route /api/create-checkout-session:
+
+Input: productId, licenseType, userId (optional), success_url, cancel_url.
+
+Creates Stripe Checkout Session, set metadata: { productId, userId, license }.
+
+
+Webhook endpoint /api/webhook (secure secret) to handle checkout.session.completed:
+
+On event, create orders/{orderId} with status paid, generate signed download token, send email to buyer with download link, increment vendor earnings.
+
+
+Use test mode keys locally, then live keys in production.
+
+
+
+---
+
+7 — Paystack / Flutterwave Integration
+
+Provide alternative payment API endpoints for local gateways and handle success/failure callbacks similarly to Stripe.
+
+Ensure verification of transaction on server-side before granting downloads.
+
+
+
+---
+
+8 — UI / UX Requirements
+
+Clean modern look similar to ThemeForest: big hero, card grids, clear CTAs.
+
+Product cards show thumbnail, price, short description, rating.
+
+Product page shows large preview gallery, demo button (open in new tab), detailed specs, license dropdown, buy CTA.
+
+Vendor upload wizard with drag & drop file upload, image cropping for thumbnails, progress indicators.
+
+Accessible forms and keyboard navigable flows.
+
+Mobile-first, responsive grid/masonry layouts for product listings.
+
+
+
+---
+
+9 — Admin & Vendor Flows
+
+Vendor Onboarding
+
+1. Register → apply as vendor (submit ID/portfolio link).
+
+
+2. Admin verifies and sets vendorApproved to true.
+
+
+3. Vendor can upload products; each product status defaults to pending.
+
+
+4. Admin reviews product -> Approve -> product becomes public.
+
+
+
+Admin
+
+Dashboard: quick metrics (sales, revenue, pending vendors, pending products).
+
+Approve/reject vendors and products, issue refunds, manage site content.
+
+
+
+---
+
+10 — CI/CD & Deployment (Vercel)
+
+GitHub repository with main branch as production.
+
+On push to main, Vercel auto-builds and deploys site.
+
+Environment variables in Vercel: NEXT_PUBLIC_FIREBASE_API_KEY, FIREBASE_PRIVATE_KEY (use secrets), STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, PAYSTACK_SECRET, etc.
+
+Add preview deployments for PRs.
+
+
+
+---
+
+11 — Local Development & Testing
+
+Provide .env.local.example with required environment variables.
+
+Use Firebase emulator for local testing (Auth, Firestore, Storage, Functions) if possible.
+
+Use Stripe test keys & run test webhook events with stripe-cli.
+
+Unit tests for critical functions (download token generation, webhook verification).
+
+E2E test run for checkout flow (Cypress recommended as phase 2).
+
+
+
+---
+
+12 — Migration to cPanel / cPanel Hosting Notes
+
+Option A (static & serverless): Keep Next.js on Vercel (recommended). Use cPanel only for custom email or backups.
+
+Option B (self-hosted Node): Export Next.js app to server with Node + PM2, host Cloud Functions equivalent on your cPanel server (requires Node support) OR deploy a small Node/Express server for webhooks & server-side endpoints.
+
+If migrating product files from Firebase Storage to cPanel, ensure secure access and restore firewall & signed URL logic.
+
+Document DNS & SSL steps: point domain to Vercel (CNAME): Vercel handles SSL. If moving to cPanel, issue SSL via Let’s Encrypt.
+
+
+
+---
+
+13 — Deliverables (what I expect from implementer)
+
+1. GitHub repo with code, README, and deploy instructions.
+
+
+2. Deployed Vercel site (staging/prod URL).
+
+
+3. Firebase project configuration & Cloud Functions (webhook handlers).
+
+
+4. Stripe integration working in test & live modes.
+
+
+5. Admin panel & vendor upload flow.
+
+
+6. Documentation: env setup, migration to cPanel, backup & restore, vendor onboarding guide.
+
+
+7. QA checklist and minimal test cases.
+
+
+
+
+---
+
+14 — Suggested Milestones & Timeline (lean)
+
+Milestone 1 (3–7 days): Repo scaffold, authentication, homepage, product listing, product detail mock data UI. Deploy to Vercel.
+
+Milestone 2 (7–14 days): Vendor signup & upload flow, Firestore product persistence, admin product approval flow.
+
+Milestone 3 (14–21 days): Stripe Checkout flow & webhook fulfillment, secure download token generation, buyer dashboard with downloads.
+
+Milestone 4 (21–30 days): Paystack/Flutterwave integration, reviews, coupons, basic analytics & SEO meta tags, final QA.
+
+Milestone 5 (30–45 days): Polish UI, write documentation, prepare migration guide to cPanel, bug fixes, soft launch.
+
+
+
+---
+
+15 — Additional Notes & Best Practices
+
+Start minimal — ship core purchase/download flow first.
+
+Keep vendor approval manual at start to ensure quality.
+
+Track events for ads: ViewContent, AddToCart, InitiateCheckout, Purchase. Add FB pixel & GA4 on pages.
+
+Use Cloud Storage lifecycle rules to manage storage costs (delete old test uploads).
+
+Log and monitor Cloud Functions invocation & webhook failures (Sentry optional).
+
+Use role-based UI to hide admin/vendor options from buyers.
+
+
+
+---
+
+16 — Example Prompt Summary (one-paragraph version to paste to developer/AI)
+
+> Build a ThemeForest-style template marketplace using Next.js + Tailwind + Firebase (Auth, Firestore, Storage) + Stripe Checkout, deployed to Vercel. Support vendor uploads (with admin approval), secure paid downloads (time-limited signed URLs), and Paystack/Flutterwave for African payments. Include buyer accounts, vendor dashboard, admin panel, reviews, coupons, and basic SEO. Implement Stripe webhooks to mark orders as paid and generate download tokens. Make the repo deployable with environment variables, include setup instructions, and provide a migration guide to host on cPanel in future.
+
+
+
